@@ -1324,6 +1324,9 @@ function recordPhase(id,type,phaseKey){
     showToast(`${c.name}：${phaseKey}`);
   }
 
+  // ★ 内定を記録したら、応募者管理側からでも面接管理（決定者管理）へ自動で移行させる
+  if(phaseKey==='内定'&&c.phases['内定']) syncOffers();
+
   // ★ 応募者管理・面接管理の双方に同一候補者(同一ID)のレコードが存在する場合、
   //   参照が分かれていても選考フェーズ・履歴・移動フラグを必ず同期させる
   const counterpartList=type==='app'?interviewees:applicants;
@@ -1592,7 +1595,32 @@ function decisionMissing(c){
   const d=c.decision||{};
   return !d.dept || d.kihon===undefined || d.kihon==='' || d.kotei===undefined || d.kotei==='' || !c.joinDate || !d.location || d.location==='（未設定）';
 }
+// ★ 内定者を決定者管理へ確実に移行：応募者管理側で内定にした人・コピーが食い違っている人も面接管理側へ揃える
+function syncOffers(){
+  let changed=false;
+  applicants.forEach(a=>{
+    if(!a.phases||!a.phases['内定']) return;
+    if(!a.history) a.history=[];
+    const i=interviewees.find(x=>x.id===a.id);
+    if(!i){ a.inInterview=true; interviewees.push(a); changed=true; }
+    else if(i!==a){
+      if(!i.phases) i.phases={};
+      if(!i.phases['内定']){ i.phases['内定']=a.phases['内定']; changed=true; }
+    }
+  });
+  interviewees.forEach(i=>{
+    if(!i.phases||!i.phases['内定']) return;
+    const a=applicants.find(x=>x.id===i.id);
+    if(a&&a!==i){
+      if(!a.phases) a.phases={};
+      if(!a.phases['内定']){ a.phases['内定']=i.phases['内定']; changed=true; }
+      if(!a.inInterview){ a.inInterview=true; changed=true; }
+    }
+  });
+  return changed;
+}
 function renderDecision(){
+  if(syncOffers()) saveToStorage();
   // ★ 職種ごとの閲覧権限：この関数内では閲覧可能なデータのみ扱う
   const interviewees=visibleInterviewees();
   const decided=interviewees.filter(c=>c.phases&&c.phases['内定']);
@@ -4079,8 +4107,8 @@ async function initApp(){
   if(result==='cloud') showToast('☁️ クラウドからデータを復元しました');
   else if(result==='local') showToast('📱 ローカル保存データを復元しました（クラウド接続失敗）');
   else showToast('⚠️ データの読み込みに失敗しました（初期状態で起動）');
-  const ch1=normalizeRoutes(), ch2=migrateShoku();
-  if((ch1||ch2)&&result==='cloud') saveToStorage();
+  const ch1=normalizeRoutes(), ch2=migrateShoku(), ch3=syncOffers();
+  if((ch1||ch2||ch3)&&result==='cloud') saveToStorage();
   renderApplicants();
   updateBadges();
 }
