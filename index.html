@@ -32,6 +32,9 @@
 .dc-v{font-size:20px;font-weight:500}
 .tw{background:var(--bg0);border:0.5px solid var(--bd2);border-radius:var(--r-lg);overflow:hidden;margin-bottom:12px}
 .tw-app{overflow:visible}
+.app-tbl{table-layout:fixed}
+.app-tbl td,.app-tbl th{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.app-tbl td select{max-width:100%}
 .tw-app thead th{position:sticky;top:0;z-index:5;background:var(--bg1);box-shadow:0 1px 0 var(--bd2)}
 table{width:100%;border-collapse:collapse;font-size:11px}
 thead tr{background:var(--bg1)}
@@ -1038,8 +1041,9 @@ function closeCSV(){document.getElementById('csv-modal').style.display='none';}
 function guessShoku(job,wish){
   const w=String(wish||'').split('、')[0];
   const rules=[
-    [/上棟/,'上棟'],[/足場|鳶/,'足場'],[/ドライバー|配送|運転|ユニック|配達/,'ドライバー'],
-    [/内装/,'内装'],[/受発注|物流事務|発注/,'受発注事務'],[/住設|住宅設備/,'住設事務'],
+    [/上棟|建方|大工/,'上棟'],[/足場|鳶|とび職|仮設/,'足場'],[/内装|クロス|ボード施工/,'内装'],
+    [/受発注|物流事務|発注/,'受発注事務'],[/住設|住宅設備/,'住設事務'],
+    [/ドライバー|配送|運転|ユニック|配達|トラック|ルート/,'ドライバー'],
     [/kintone|DX|社内SE|情報システム/i,'DX事務']
   ];
   for(const t of [job,w]){
@@ -1057,9 +1061,31 @@ function autoFillShoku(){
   if(!plan.length){showToast('自動設定できる未設定の応募者がいません');return;}
   if(!confirm(`職種区分が未設定の応募者 ${targets.length}件のうち、${plan.length}件を応募求人名から自動設定します。よろしいですか？\n（設定済みの応募者は変更しません。あとで詳細から修正できます）`)) return;
   const map=new Map(plan.map(([c,g])=>[c.id,g]));
-  [...applicants,...interviewees].forEach(c=>{ if(map.has(c.id)&&(!c.shoku||c.shoku==='（未設定）')) c.shoku=map.get(c.id); });
+  [...applicants,...interviewees].forEach(c=>{ if(map.has(c.id)&&(!c.shoku||c.shoku==='（未設定）')){ c.shoku=map.get(c.id); c.shokuGuessed=true; } });
   renderApplicants();updateBadges();saveToStorage();
   showToast(`${plan.length}件の職種区分を設定しました`);
+}
+// ★ 既存データの整理（起動時）：①応募経路を整理（Indeed系は「Indeed」に統一）②職種区分が未設定の人を応募求人名から推定
+function normalizeRoutes(){
+  const keep=new Set([...routeMaster,ROUTE_DODA_DIRECT,ROUTE_DODA_JOB]);keep.delete('Indeed');
+  let changed=false;
+  [...applicants,...interviewees].forEach(c=>{
+    if(!c.route||!keep.has(c.route)){ if(c.route!=='Indeed'){c.route='Indeed';changed=true;} }
+    else if(!routeMaster.includes(c.route)){routeMaster.push(c.route);changed=true;}
+  });
+  return changed;
+}
+function migrateShoku(){
+  let changed=false;
+  [...applicants,...interviewees].forEach(c=>{
+    if(c.shokuGuessed) return;
+    c.shokuGuessed=true;changed=true;
+    if(!c.shoku||c.shoku==='（未設定）'){
+      const g=guessShoku(c.job,wishOfMemo(c.memo));
+      if(g!=='（未設定）') c.shoku=g;
+    }
+  });
+  return changed;
 }
 // ★ CSV文字コード自動判定（UTF-8 → だめならShift-JIS。dodaはShift-JIS）
 function decodeCSVBuffer(buf){
@@ -1105,7 +1131,7 @@ function dodaRowToApplicant(r){
     prospect:'',
     route:dodaRouteOf(g('応募経路')),
     birthDate:parseBirthDate(g('生年月日')),
-    shoku:guessShoku(jobName,wish),
+    shoku:guessShoku(jobName,wish),shokuGuessed:true,
     memo:[wish?('希望職種：'+wish):'',id?('doda応募者ID：'+id):''].filter(Boolean).join('／'),
     extId:id,
     phases:{},history:[],inInterview:false,
@@ -1143,9 +1169,9 @@ function handleCSV(file){
           area:r['勤務地']||'',
           appliedAt:(r['日付']||'').split(' ')[0],
           prospect:r['採用の見込み']||'',
-          route:r['応募経路']||'Indeed',
+          route:'Indeed',  // ★ Indeedの応募経路（スポンサー求人・自動アプローチ等）はすべてIndeedに統一
           birthDate:parseBirthDate(r['生年月日']||r['生年月日 ']),  // ★ 生年月日を正規化して取込み
-          shoku:guessShoku(r['職種名']||'',''),
+          shoku:guessShoku(r['職種名']||'',''),shokuGuessed:true,
           memo:'',phases:{},history:[],inInterview:false,
         }));
       }
@@ -2064,9 +2090,10 @@ function renderApplicants(){
         </div>
       </div>
     </div>
-    <div class="tw tw-app"><table>
+    <div class="tw tw-app"><table class="app-tbl">
+      <colgroup><col style="width:9%"><col style="width:5%"><col style="width:11%"><col style="width:13%"><col style="width:8%"><col style="width:9%"><col style="width:11%"><col style="width:9%"><col style="width:11%"><col style="width:8%"><col style="width:6%"></colgroup>
       <thead><tr>
-        <th style="width:84px">氏名</th><th style="width:44px">年齢</th><th>電話番号</th><th>応募求人</th><th>応募エリア</th>
+        <th>氏名</th><th>年齢</th><th>電話番号</th><th>応募求人</th><th>応募エリア</th>
         <th>職種区分</th><th>応募経路</th><th style="white-space:nowrap">応募日</th><th>選考フェーズ記録</th><th>現場担当者</th>
         <th style="text-align:right">詳細</th>
       </tr></thead>
@@ -4052,6 +4079,8 @@ async function initApp(){
   if(result==='cloud') showToast('☁️ クラウドからデータを復元しました');
   else if(result==='local') showToast('📱 ローカル保存データを復元しました（クラウド接続失敗）');
   else showToast('⚠️ データの読み込みに失敗しました（初期状態で起動）');
+  const ch1=normalizeRoutes(), ch2=migrateShoku();
+  if((ch1||ch2)&&result==='cloud') saveToStorage();
   renderApplicants();
   updateBadges();
 }
