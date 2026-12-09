@@ -32,7 +32,6 @@
 .dc-v{font-size:20px;font-weight:500}
 .tw{background:var(--bg0);border:0.5px solid var(--bd2);border-radius:var(--r-lg);overflow:hidden;margin-bottom:12px}
 .tw-app{overflow:visible}
-.tw-app thead th.nw{width:1%;white-space:nowrap}
 .tw-app thead th{position:sticky;top:0;z-index:5;background:var(--bg1);box-shadow:0 1px 0 var(--bd2)}
 table{width:100%;border-collapse:collapse;font-size:11px}
 thead tr{background:var(--bg1)}
@@ -1979,13 +1978,13 @@ function renderApplicants(){
       <option value="書類不合格">✗ 不合格</option>
     </select>`;
     return `<tr style="${rowStyle}">
-      <td style="font-weight:500;white-space:nowrap;${isClosed?'color:#94a3b8':''}">${c.name}</td>
-      <td id="age-${c.id}" style="white-space:nowrap;${isClosed?'color:#94a3b8':''}">${ageLabel(c.birthDate)}</td>
-      <td style="white-space:nowrap;${isClosed?'color:#94a3b8':''}">${c.phone}</td>
-      <td id="job-${c.id}" title="${(c.job||'').replace(/"/g,'&quot;')}" style="max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;${isClosed?'color:#94a3b8':''}">${c.job||'−'}</td>
-      <td id="area-${c.id}" title="${(c.area||'').replace(/"/g,'&quot;')}" style="max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;${isClosed?'color:#94a3b8':''}">${c.area||'−'}</td>
+      <td style="font-weight:500;${isClosed?'color:#94a3b8':''}">${c.name}</td>
+      <td id="age-${c.id}" style="${isClosed?'color:#94a3b8':''}">${ageLabel(c.birthDate)}</td>
+      <td style="${isClosed?'color:#94a3b8':''}">${c.phone}</td>
+      <td id="job-${c.id}" style="max-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;${isClosed?'color:#94a3b8':''}">${c.job||'−'}</td>
+      <td id="area-${c.id}" style="max-width:70px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;${isClosed?'color:#94a3b8':''}">${c.area||'−'}</td>
       <td id="shoku-${c.id}">${c.shoku&&c.shoku!=='（未設定）'?`<span class="shoku-tag ${isJimu(c.shoku)?'jimu':'genba'}" style="${isClosed?'opacity:0.4':''}">${c.shoku}</span>`:'−'}</td>
-      <td id="route-${c.id}" style="white-space:nowrap;${isClosed?'color:#94a3b8':''}">${c.route||'−'}</td>
+      <td id="route-${c.id}" style="${isClosed?'color:#94a3b8':''}">${c.route||'−'}</td>
       <td style="white-space:nowrap;${isClosed?'color:#94a3b8':''}">${c.appliedAt}</td>
       <td id="phase-${c.id}">${docSel}</td>
       <td style="${isClosed?'color:#94a3b8':''}">${c.tanto||'−'}</td>
@@ -2067,9 +2066,9 @@ function renderApplicants(){
     </div>
     <div class="tw tw-app"><table>
       <thead><tr>
-        <th class="nw">氏名</th><th class="nw">年齢</th><th class="nw">電話番号</th><th>応募求人</th><th>応募エリア</th>
-        <th class="nw">職種区分</th><th class="nw">応募経路</th><th class="nw">応募日</th><th class="nw">選考フェーズ記録</th><th class="nw">現場担当者</th>
-        <th class="nw" style="text-align:right">詳細</th>
+        <th style="width:84px">氏名</th><th style="width:44px">年齢</th><th>電話番号</th><th>応募求人</th><th>応募エリア</th>
+        <th>職種区分</th><th>応募経路</th><th style="white-space:nowrap">応募日</th><th>選考フェーズ記録</th><th>現場担当者</th>
+        <th style="text-align:right">詳細</th>
       </tr></thead>
       <tbody>${rows||`<tr><td colspan="11" style="text-align:center;color:var(--tx1);padding:24px">${activeCnt>0?'条件に一致する応募者がいません':'CSVインポートで応募者を追加してください'}</td></tr>`}</tbody>
     </table></div>
