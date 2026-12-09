@@ -32,6 +32,7 @@
 .dc-v{font-size:20px;font-weight:500}
 .tw{background:var(--bg0);border:0.5px solid var(--bd2);border-radius:var(--r-lg);overflow:hidden;margin-bottom:12px}
 .tw-app{overflow:visible}
+.tw-app thead th.nw{width:1%;white-space:nowrap}
 .tw-app thead th{position:sticky;top:0;z-index:5;background:var(--bg1);box-shadow:0 1px 0 var(--bd2)}
 table{width:100%;border-collapse:collapse;font-size:11px}
 thead tr{background:var(--bg1)}
@@ -1034,6 +1035,33 @@ function updateBadges(){
 // ===== CSV =====
 function openCSV(){document.getElementById('csv-modal').style.display='flex';document.getElementById('csv-preview').style.display='none';document.getElementById('csv-ok').style.display='none';csvPending=[];}
 function closeCSV(){document.getElementById('csv-modal').style.display='none';}
+// ★ 応募求人名（＋希望職種）から職種区分をざっくり推定（職種マスターにあるものだけ）
+function guessShoku(job,wish){
+  const w=String(wish||'').split('、')[0];
+  const rules=[
+    [/上棟/,'上棟'],[/足場|鳶/,'足場'],[/ドライバー|配送|運転|ユニック|配達/,'ドライバー'],
+    [/内装/,'内装'],[/受発注|物流事務|発注/,'受発注事務'],[/住設|住宅設備/,'住設事務'],
+    [/kintone|DX|社内SE|情報システム/i,'DX事務']
+  ];
+  for(const t of [job,w]){
+    const str=String(t||'');if(!str) continue;
+    const direct=shokuMaster.find(m=>str.includes(m));
+    if(direct) return direct;
+    for(const [re,name] of rules){ if(re.test(str)&&shokuMaster.includes(name)) return name; }
+  }
+  return '（未設定）';
+}
+function wishOfMemo(memo){const m=String(memo||'').match(/希望職種：([^／]*)/);return m?m[1]:'';}
+function autoFillShoku(){
+  const targets=applicants.filter(c=>!c.shoku||c.shoku==='（未設定）');
+  const plan=targets.map(c=>[c,guessShoku(c.job,wishOfMemo(c.memo))]).filter(([,g])=>g!=='（未設定）');
+  if(!plan.length){showToast('自動設定できる未設定の応募者がいません');return;}
+  if(!confirm(`職種区分が未設定の応募者 ${targets.length}件のうち、${plan.length}件を応募求人名から自動設定します。よろしいですか？\n（設定済みの応募者は変更しません。あとで詳細から修正できます）`)) return;
+  const map=new Map(plan.map(([c,g])=>[c.id,g]));
+  [...applicants,...interviewees].forEach(c=>{ if(map.has(c.id)&&(!c.shoku||c.shoku==='（未設定）')) c.shoku=map.get(c.id); });
+  renderApplicants();updateBadges();saveToStorage();
+  showToast(`${plan.length}件の職種区分を設定しました`);
+}
 // ★ CSV文字コード自動判定（UTF-8 → だめならShift-JIS。dodaはShift-JIS）
 function decodeCSVBuffer(buf){
   try{return new TextDecoder('utf-8',{fatal:true}).decode(buf).replace(/^﻿/,'');}
@@ -1063,6 +1091,7 @@ function dodaRowToApplicant(r){
   const wish=(g('企業からの質問2回答内容')||'').split(/\r?\n/).map(x=>x.replace(/[\s\u3000]+/g,' ').trim()).filter(Boolean).join('、');
   const area=(g('企業からの質問1回答内容')||'').split(/\r?\n/)[0].trim();
   const id=g('応募者ID');
+  const jobName=g('求人名称')||g('媒体用求人名称・会社説明会名');
   return {
     id:idC++,
     name:name||'名前なし',
@@ -1077,7 +1106,7 @@ function dodaRowToApplicant(r){
     prospect:'',
     route:dodaRouteOf(g('応募経路')),
     birthDate:parseBirthDate(g('生年月日')),
-    shoku:'（未設定）',
+    shoku:guessShoku(jobName,wish),
     memo:[wish?('希望職種：'+wish):'',id?('doda応募者ID：'+id):''].filter(Boolean).join('／'),
     extId:id,
     phases:{},history:[],inInterview:false,
@@ -1117,7 +1146,7 @@ function handleCSV(file){
           prospect:r['採用の見込み']||'',
           route:r['応募経路']||'Indeed',
           birthDate:parseBirthDate(r['生年月日']||r['生年月日 ']),  // ★ 生年月日を正規化して取込み
-          shoku:'（未設定）',
+          shoku:guessShoku(r['職種名']||'',''),
           memo:'',phases:{},history:[],inInterview:false,
         }));
       }
@@ -1950,13 +1979,14 @@ function renderApplicants(){
       <option value="書類不合格">✗ 不合格</option>
     </select>`;
     return `<tr style="${rowStyle}">
-      <td style="font-weight:500;${isClosed?'color:#94a3b8':''}">${c.name}</td>
-      <td id="age-${c.id}" style="${isClosed?'color:#94a3b8':''}">${ageLabel(c.birthDate)}</td>
-      <td style="${isClosed?'color:#94a3b8':''}">${c.phone}</td>
-      <td id="job-${c.id}" style="max-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;${isClosed?'color:#94a3b8':''}">${c.job||'−'}</td>
-      <td id="area-${c.id}" style="max-width:70px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;${isClosed?'color:#94a3b8':''}">${c.area||'−'}</td>
+      <td style="font-weight:500;white-space:nowrap;${isClosed?'color:#94a3b8':''}">${c.name}</td>
+      <td id="age-${c.id}" style="white-space:nowrap;${isClosed?'color:#94a3b8':''}">${ageLabel(c.birthDate)}</td>
+      <td style="white-space:nowrap;${isClosed?'color:#94a3b8':''}">${c.phone}</td>
+      <td id="job-${c.id}" title="${(c.job||'').replace(/"/g,'&quot;')}" style="max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;${isClosed?'color:#94a3b8':''}">${c.job||'−'}</td>
+      <td id="area-${c.id}" title="${(c.area||'').replace(/"/g,'&quot;')}" style="max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;${isClosed?'color:#94a3b8':''}">${c.area||'−'}</td>
       <td id="shoku-${c.id}">${c.shoku&&c.shoku!=='（未設定）'?`<span class="shoku-tag ${isJimu(c.shoku)?'jimu':'genba'}" style="${isClosed?'opacity:0.4':''}">${c.shoku}</span>`:'−'}</td>
-      <td style="${isClosed?'color:#94a3b8':''}">${c.appliedAt}</td>
+      <td id="route-${c.id}" style="white-space:nowrap;${isClosed?'color:#94a3b8':''}">${c.route||'−'}</td>
+      <td style="white-space:nowrap;${isClosed?'color:#94a3b8':''}">${c.appliedAt}</td>
       <td id="phase-${c.id}">${docSel}</td>
       <td style="${isClosed?'color:#94a3b8':''}">${c.tanto||'−'}</td>
       <td style="text-align:right"><button class="btn btn-outline" style="padding:3px 8px;font-size:10px" onclick="openDM(${c.id})">詳細</button></td>
@@ -1967,6 +1997,7 @@ function renderApplicants(){
     <div class="ph">
       <div><h2>応募者管理</h2><p>CSVインポート（Indeed／doda）・書類選考結果の記録</p></div>
       <div class="ph-btns">
+        ${currentUser&&currentUser.role==='admin'?'<button class="btn btn-outline" onclick="autoFillShoku()"><i class="ti ti-wand" aria-hidden="true"></i>職種区分を自動設定</button>':''}
         <button class="btn btn-outline" onclick="exportApplicants()"><i class="ti ti-download" aria-hidden="true"></i>エクスポート</button>
         <button class="btn btn-blue" onclick="openCSV()"><i class="ti ti-upload" aria-hidden="true"></i>CSVインポート</button>
       </div>
@@ -2036,11 +2067,11 @@ function renderApplicants(){
     </div>
     <div class="tw tw-app"><table>
       <thead><tr>
-        <th>氏名</th><th>年齢</th><th>電話番号</th><th>応募求人</th><th>応募エリア</th>
-        <th>職種区分</th><th>応募日</th><th>選考フェーズ記録</th><th>現場担当者</th>
-        <th style="text-align:right">詳細</th>
+        <th class="nw">氏名</th><th class="nw">年齢</th><th class="nw">電話番号</th><th>応募求人</th><th>応募エリア</th>
+        <th class="nw">職種区分</th><th class="nw">応募経路</th><th class="nw">応募日</th><th class="nw">選考フェーズ記録</th><th class="nw">現場担当者</th>
+        <th class="nw" style="text-align:right">詳細</th>
       </tr></thead>
-      <tbody>${rows||`<tr><td colspan="10" style="text-align:center;color:var(--tx1);padding:24px">${activeCnt>0?'条件に一致する応募者がいません':'CSVインポートで応募者を追加してください'}</td></tr>`}</tbody>
+      <tbody>${rows||`<tr><td colspan="11" style="text-align:center;color:var(--tx1);padding:24px">${activeCnt>0?'条件に一致する応募者がいません':'CSVインポートで応募者を追加してください'}</td></tr>`}</tbody>
     </table></div>
   </div>`;
 }
@@ -3265,11 +3296,27 @@ function tantoOpts(sel=''){
 }
 
 // ===== RENDER: 応募属性ダッシュボード =====
+// ★ 媒体フィルタ（遷移率分析・応募属性）
+function routeMatch(c,sel){return !sel||((c.route||'不明')===sel);}
+function routeFilterHTML(key,fn){
+  const cur=window[key]||'';
+  const set=[...routeMaster];
+  visibleApplicants().forEach(c=>{const r=c.route||'不明';if(!set.includes(r)) set.push(r);});
+  return '<div style="display:flex;align-items:center;gap:8px;margin-bottom:14px;flex-wrap:wrap">'
+    +'<span style="font-size:12px;color:var(--tx1)">媒体</span>'
+    +'<select class="ss" style="font-size:12px;padding:5px 10px" onchange="window.'+key+'=this.value;'+fn+'()">'
+    +'<option value="">全媒体</option>'
+    +set.map(r=>'<option value="'+r.replace(/"/g,'&quot;')+'"'+(cur===r?' selected':'')+'>'+r+'</option>').join('')
+    +'</select>'
+    +(cur?'<span style="font-size:12px;font-weight:500;color:var(--tx0)">「'+cur+'」のみ表示中</span>':'')
+    +'</div>';
+}
 function renderDashboard(){
   // ★ 職種ごとの閲覧権限：この関数内では閲覧可能なデータのみ扱う
-  const applicants=visibleApplicants();
-  const interviewees=visibleInterviewees();
-  if(applicants.length===0){
+  const allApplicants=visibleApplicants();
+  const applicants=allApplicants.filter(c=>routeMatch(c,window._dashRoute));
+  const interviewees=visibleInterviewees().filter(c=>routeMatch(c,window._dashRoute));
+  if(allApplicants.length===0){
     document.getElementById('main').innerHTML=`<div class="pg"><div class="ph"><div><h2>応募属性ダッシュボード</h2><p>CSVインポート後にレポートが表示されます</p></div></div><div class="tw"><div style="text-align:center;padding:40px;color:var(--tx1);font-size:12px">応募者データがありません</div></div></div>`;
     return;
   }
@@ -3301,6 +3348,7 @@ function renderDashboard(){
       </div>
       ${dScope==='period'?`<select class="ss" style="font-size:12px;padding:5px 10px" onchange="window._dashY=parseInt(this.value);renderDashboard()">${yearOpts}</select><select class="ss" style="font-size:12px;padding:5px 10px" onchange="window._dashM=parseInt(this.value);renderDashboard()">${monthOpts}</select>`:''}
     </div>
+    ${routeFilterHTML('_dashRoute','renderDashboard')}
     <div class="tw"><div style="text-align:center;padding:40px;color:var(--tx1);font-size:12px">この期間の応募者データがありません</div></div></div>`;
     return;
   }
@@ -3379,6 +3427,7 @@ function renderDashboard(){
       <span style="font-size:12px;font-weight:500;color:var(--tx0)">${dSelY}年${dSelM}月度（応募日ベース）</span>
       `:'<span style="font-size:12px;font-weight:500;color:var(--tx0)">全期間のデータ</span>'}
     </div>
+    ${routeFilterHTML('_dashRoute','renderDashboard')}
 
     <!-- KPI -->
     <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:14px">
@@ -3466,13 +3515,13 @@ function printDashboard(){window.print();}
 // ★ 応募属性ダッシュボード：現在の期間フィルタ設定に応じてCSVエクスポート
 function exportDashboardCSV(){
   // ★ 職種ごとの閲覧権限：この関数内では閲覧可能なデータのみ扱う
-  const applicants=visibleApplicants();
+  const applicants=visibleApplicants().filter(c=>routeMatch(c,window._dashRoute));
   const now=new Date();
   const dSelY=window._dashY||now.getFullYear();
   const dSelM=window._dashM||(now.getMonth()+1);
   const dScope=window._dashScope==='period'?'period':'all';
   const dKeyStr=getBudgetKey(dSelY,dSelM);
-  const scopeLabel=dScope==='period'?`${dSelY}年${dSelM}月`:'全期間';
+  const scopeLabel=(dScope==='period'?`${dSelY}年${dSelM}月`:'全期間')+(window._dashRoute?`_${window._dashRoute}`:'');
   const dApplicants=dScope==='period'?applicants.filter(c=>(c.appliedAt||'').startsWith(dKeyStr)):applicants;
 
   if(!dApplicants.length){showToast('この期間のデータがありません');return;}
@@ -3739,8 +3788,8 @@ function deleteUser(id){
 // ===== RENDER: 遷移率分析 =====
 function renderFunnel(){
   // ★ 職種ごとの閲覧権限：この関数内では閲覧可能なデータのみ扱う
-  const applicants=visibleApplicants();
-  const interviewees=visibleInterviewees();
+  const applicants=visibleApplicants().filter(c=>routeMatch(c,window._funnelRoute));
+  const interviewees=visibleInterviewees().filter(c=>routeMatch(c,window._funnelRoute));
   const pct=(n,d)=>d>0?Math.round(n/d*100):0;
   const pct1=(n,d)=>d>0?Math.round(n/d*1000)/10:0;
 
@@ -3901,6 +3950,7 @@ function renderFunnel(){
       +'<span style="font-size:12px;font-weight:500;color:var(--tx0)">'+fSelY+'年'+fSelM+'月度（応募日ベース）</span>'
     ):'<span style="font-size:12px;font-weight:500;color:var(--tx0)">全期間のデータ</span>')
     +'</div>'
+    +routeFilterHTML('_funnelRoute','renderFunnel')
     +'<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:5px;margin-bottom:14px">'+kpiHtml+'</div>'
     +'<div class="tw" style="margin-bottom:14px"><table style="width:100%;border-collapse:collapse;font-size:11px">'
     +'<thead><tr style="background:var(--bg1)">'
@@ -3917,14 +3967,14 @@ function renderFunnel(){
 // ★ 遷移率分析：現在の期間フィルタ設定に応じてCSVエクスポート
 function exportFunnelCSV(){
   // ★ 職種ごとの閲覧権限：この関数内では閲覧可能なデータのみ扱う
-  const applicants=visibleApplicants();
-  const interviewees=visibleInterviewees();
+  const applicants=visibleApplicants().filter(c=>routeMatch(c,window._funnelRoute));
+  const interviewees=visibleInterviewees().filter(c=>routeMatch(c,window._funnelRoute));
   const now=new Date();
   const fSelY=window._funnelY||now.getFullYear();
   const fSelM=window._funnelM||(now.getMonth()+1);
   const fScope=window._funnelScope==='period'?'period':'all';
   const fKeyStr=getBudgetKey(fSelY,fSelM);
-  const scopeLabel=fScope==='period'?`${fSelY}年${fSelM}月`:'全期間';
+  const scopeLabel=(fScope==='period'?`${fSelY}年${fSelM}月`:'全期間')+(window._funnelRoute?`_${window._funnelRoute}`:'');
 
   const fApplicants=fScope==='period'?applicants.filter(c=>(c.appliedAt||'').startsWith(fKeyStr)):applicants;
   const fApplicantIds=new Set(fApplicants.map(c=>c.id));
