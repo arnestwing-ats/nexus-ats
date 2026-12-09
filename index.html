@@ -176,7 +176,7 @@ tbody tr:hover td{background:var(--bg1)}
       <div style="margin-bottom:14px">
         <div style="font-size:12px;font-weight:500;color:var(--tx0);margin-bottom:8px">登録ユーザー一覧</div>
         <div id="user-list-wrap" class="tw"><table>
-          <thead><tr><th>氏名</th><th>メールアドレス（ID）</th><th>権限</th><th style="text-align:right">操作</th></tr></thead>
+          <thead><tr><th>氏名</th><th>メールアドレス（ID）</th><th>権限</th><th>閲覧できる職種</th><th style="text-align:right">操作</th></tr></thead>
           <tbody id="user-list-tbody"></tbody>
         </table></div>
       </div>
@@ -191,11 +191,15 @@ tbody tr:hover td{background:var(--bg1)}
         <div class="fr2" style="margin-bottom:10px">
           <div class="fr" style="margin:0"><label>パスワード *</label><input id="u-pass" type="password" placeholder="8文字以上推奨"></div>
           <div class="fr" style="margin:0"><label>権限</label>
-            <select id="u-role" style="width:100%;border:0.5px solid var(--bd1);border-radius:6px;padding:5px 8px;font-size:12px;outline:none;background:#fff">
+            <select id="u-role" onchange="toggleUserShokuWrap()" style="width:100%;border:0.5px solid var(--bd1);border-radius:6px;padding:5px 8px;font-size:12px;outline:none;background:#fff">
               <option value="admin">管理者</option>
               <option value="user" selected>一般</option>
             </select>
           </div>
+        </div>
+        <div id="u-shoku-wrap" class="fr" style="margin-bottom:10px">
+          <label>閲覧できる職種（一般権限のみ。職種マスターから選択）</label>
+          <div id="u-shoku-checks" style="display:flex;flex-wrap:wrap;gap:6px 14px;padding:6px 0"></div>
         </div>
         <button class="btn btn-blue" style="width:100%" onclick="addUser()"><i class="ti ti-plus"></i> ユーザーを追加</button>
       </div>
@@ -227,6 +231,21 @@ tbody tr:hover td{background:var(--bg1)}
     </div>
   </aside>
   <div class="main" id="main"></div>
+</div>
+
+<!-- ユーザーの閲覧職種編集モーダル -->
+<div id="user-shoku-modal" class="ov" style="display:none">
+  <div class="mo mo-sm">
+    <div class="mh"><h3 id="ush-title">閲覧できる職種</h3><button class="xb" onclick="closeUserShokuModal()">&times;</button></div>
+    <div class="mb">
+      <div class="note-box">⚠ チェックした職種の応募者・面接・決定者・人材紹介データだけ閲覧できます。職種が未設定の応募者は表示されません。</div>
+      <div id="ush-checks" style="display:flex;flex-wrap:wrap;gap:8px 14px"></div>
+    </div>
+    <div class="mf">
+      <button class="cbtn" onclick="closeUserShokuModal()">閉じる</button>
+      <button class="btn btn-blue" onclick="saveUserShoku()">保存</button>
+    </div>
+  </div>
 </div>
 
 <!-- 応募者詳細モーダル -->
@@ -579,12 +598,13 @@ tbody tr:hover td{background:var(--bg1)}
 <!-- CSVインポートモーダル -->
 <div id="csv-modal" class="ov" style="display:none">
   <div class="mo mo-sm">
-    <div class="mh"><h3>Indeed CSVインポート</h3><button class="xb" onclick="closeCSV()">&times;</button></div>
+    <div class="mh"><h3>CSVインポート（Indeed／doda）</h3><button class="xb" onclick="closeCSV()">&times;</button></div>
     <div class="mb">
       <div class="note-box">
         <strong>Indeed標準CSV列：</strong><br>
         名前 / メールアドレス / 電話番号 / ステータス / 応募者の居住地 / 関連のある経験 / 学歴 / 職種名 / 勤務地 / 日付 / 採用の見込み / 応募経路<br>
         任意：生年月日<br>
+        <strong>doda CSV（Shift-JIS）</strong>も自動判定で取込できます。応募経路が「doda(ｽｶｳﾄ)」→<b>dodaダイレクト</b>、「doda(直接応募)」→<b>求人原稿(doda)</b>に自動で振り分けます。<br>
         <strong style="color:#dc2626">重複除外：</strong>メールアドレスで照合
       </div>
       <div class="dz" id="dz"
@@ -802,7 +822,7 @@ let shokuTypeMap={'住設事務':'jimu','受発注事務':'jimu','DX事務':'jim
 // 現場採用担当者マスター
 let tantoMaster=[];
 // 応募経路マスター（Indeedは自動反映のデフォルト、他はマスター画面で追加・変更可能）
-let routeMaster=['Indeed','リファラル','HP応募','その他'];
+let routeMaster=['Indeed','dodaダイレクト','求人原稿(doda)','リファラル','HP応募','その他'];
 // マスター画面のタブ状態（職種／担当者／応募経路／組織）
 let masterTab='shoku';
 // ★ 組織マスター：部署ツリー（バックオフィスのみ登録済み。現場は後日追加予定）
@@ -992,6 +1012,9 @@ function shokuOpts(sel=''){return ['（未設定）',...shokuMaster].map(s=>`<op
 function routeOpts(sel=''){return routeMaster.map(r=>`<option value="${r}"${sel===r?' selected':''}>${r}</option>`).join('');}
 function statusOpts(sel=''){return FULL_STATUS.map(s=>`<option value="${s}"${sel===s?' selected':''}>${s}</option>`).join('');}
 function updateBadges(){
+  // ★ 職種ごとの閲覧権限：この関数内では閲覧可能なデータのみ扱う
+  const applicants=visibleApplicants();
+  const interviewees=visibleInterviewees();
   // 応募者管理：未選考（書類選考済みでない人）のカウント → 赤バッジ
   const appUnhandled=applicants.filter(c=>!c.phases['書類合格']&&!c.phases['書類不合格']).length;
   const ba=document.getElementById('badge-app');
@@ -1011,42 +1034,109 @@ function updateBadges(){
 // ===== CSV =====
 function openCSV(){document.getElementById('csv-modal').style.display='flex';document.getElementById('csv-preview').style.display='none';document.getElementById('csv-ok').style.display='none';csvPending=[];}
 function closeCSV(){document.getElementById('csv-modal').style.display='none';}
+// ★ CSV文字コード自動判定（UTF-8 → だめならShift-JIS。dodaはShift-JIS）
+function decodeCSVBuffer(buf){
+  try{return new TextDecoder('utf-8',{fatal:true}).decode(buf).replace(/^﻿/,'');}
+  catch(e){return new TextDecoder('shift_jis').decode(buf);}
+}
+// ★ doda応募経路 → 媒体名（dodaダイレクト＝スカウト／求人原稿(doda)＝直接応募）
+const ROUTE_DODA_DIRECT='dodaダイレクト';
+const ROUTE_DODA_JOB='求人原稿(doda)';
+function dodaRouteOf(raw){
+  const s=String(raw||'');
+  if(/ｽｶｳﾄ|スカウト|ダイレクト/.test(s)) return ROUTE_DODA_DIRECT;
+  return ROUTE_DODA_JOB;
+}
+function normDate(raw){
+  const s=String(raw||'').trim().split(' ')[0];
+  const m=s.match(/^(\d{4})[\/\-\.](\d{1,2})[\/\-\.](\d{1,2})$/);
+  return m?`${m[1]}-${m[2].padStart(2,'0')}-${m[3].padStart(2,'0')}`:s;
+}
+function nfkc(s){return String(s||'').normalize('NFKC').trim();}
+// dodaの1行を、現在のATSの応募者データ形式へ変換
+function dodaRowToApplicant(r){
+  const g=k=>String(r[k]||'').trim();
+  const name=[nfkc(g('姓漢字')),nfkc(g('名漢字'))].filter(Boolean).join(' ');
+  const edu=[g('最終学歴名'),g('学校名'),g('学部名'),g('学科名')].filter(Boolean).join(' ');
+  const jobSmall=t=>{const m=String(t||'').match(/小分類:(.+)$/);return m?m[1].trim():String(t||'').trim();};
+  const exp=[g('勤務先名1'),jobSmall(g('職種名1'))].filter(Boolean).join('／');
+  const wish=(g('企業からの質問2回答内容')||'').split(/\r?\n/).map(x=>x.replace(/[\s\u3000]+/g,' ').trim()).filter(Boolean).join('、');
+  const area=(g('企業からの質問1回答内容')||'').split(/\r?\n/)[0].trim();
+  const id=g('応募者ID');
+  return {
+    id:idC++,
+    name:name||'名前なし',
+    email:g('メールアドレス'),
+    phone:fmtPhone(g('電話番号1')||g('電話番号2')),
+    address:[g('都道府県名'),g('住所①'),g('住所②')].filter(Boolean).join(''),
+    experience:exp,
+    education:edu,
+    job:g('求人名称')||g('媒体用求人名称・会社説明会名'),
+    area:area,
+    appliedAt:normDate(g('応募日')),
+    prospect:'',
+    route:dodaRouteOf(g('応募経路')),
+    birthDate:parseBirthDate(g('生年月日')),
+    shoku:'（未設定）',
+    memo:[wish?('希望職種：'+wish):'',id?('doda応募者ID：'+id):''].filter(Boolean).join('／'),
+    extId:id,
+    phases:{},history:[],inInterview:false,
+  };
+}
 function handleCSV(file){
-  if(!file||!file.name.endsWith('.csv')){showToast('CSVファイルを選択してください');return;}
-  Papa.parse(file,{header:true,skipEmptyLines:true,complete:(res)=>{
-    const rows=res.data;
-    const existing=new Set([...applicants,...interviewees].map(a=>a.email));
-    const newRows=rows.filter(r=>r['メールアドレス']&&!existing.has(r['メールアドレス']));
-    const dup=rows.length-newRows.length;
-    csvPending=newRows.map(r=>({
-      id:idC++,
-      name:r['名前']||'名前なし',
-      email:r['メールアドレス']||'',
-      phone:fmtPhone(r['電話番号']),
-      address:r['応募者の居住地']||'',
-      experience:r['関連のある経験']||'',
-      education:r['学歴']||'',
-      job:r['職種名']||'',
-      area:r['勤務地']||'',
-      appliedAt:(r['日付']||'').split(' ')[0],
-      prospect:r['採用の見込み']||'',
-      route:r['応募経路']||'Indeed',
-      birthDate:parseBirthDate(r['生年月日']||r['生年月日 ']),  // ★ 生年月日を正規化して取込み
-      shoku:'（未設定）',
-      memo:'',phases:{},history:[],inInterview:false,
-    }));
-    document.getElementById('csv-count').textContent=`${rows.length}件中 ${newRows.length}件が新規（${dup}件重複スキップ）`;
-    document.getElementById('csv-tbody').innerHTML=csvPending.slice(0,8).map(c=>`<tr>
-      <td style="font-weight:500">${c.name}</td>
-      <td>${ageLabel(c.birthDate)}</td>
-      <td>${c.phone}</td>
-      <td style="max-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${c.job}</td>
-      <td style="max-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${c.area}</td>
-      <td>${c.appliedAt}</td>
-    </tr>`).join('')+(csvPending.length>8?`<tr><td colspan="6" style="text-align:center;color:var(--tx1)">...他${csvPending.length-8}件</td></tr>`:'');
-    document.getElementById('csv-preview').style.display='block';
-    document.getElementById('csv-ok').style.display='inline-flex';
-  }});
+  if(!file||!file.name.toLowerCase().endsWith('.csv')){showToast('CSVファイルを選択してください');return;}
+  const fr=new FileReader();
+  fr.onerror=()=>showToast('CSVの読み込みに失敗しました');
+  fr.onload=()=>{
+    const text=decodeCSVBuffer(fr.result);
+    Papa.parse(text,{header:true,skipEmptyLines:true,complete:(res)=>{
+      const rows=res.data;
+      const isDoda=!!(res.meta.fields&&res.meta.fields.includes('姓漢字')&&res.meta.fields.includes('応募者ID'));
+      const existing=new Set([...applicants,...interviewees].map(a=>a.email).filter(Boolean));
+      const seen=new Set();
+      const newRows=rows.filter(r=>{
+        const em=String(r['メールアドレス']||'').trim();
+        if(!em||existing.has(em)||seen.has(em)) return false;
+        seen.add(em);return true;
+      });
+      const dup=rows.length-newRows.length;
+      if(isDoda){
+        csvPending=newRows.map(dodaRowToApplicant);
+      }else{
+        csvPending=newRows.map(r=>({
+          id:idC++,
+          name:r['名前']||'名前なし',
+          email:r['メールアドレス']||'',
+          phone:fmtPhone(r['電話番号']),
+          address:r['応募者の居住地']||'',
+          experience:r['関連のある経験']||'',
+          education:r['学歴']||'',
+          job:r['職種名']||'',
+          area:r['勤務地']||'',
+          appliedAt:(r['日付']||'').split(' ')[0],
+          prospect:r['採用の見込み']||'',
+          route:r['応募経路']||'Indeed',
+          birthDate:parseBirthDate(r['生年月日']||r['生年月日 ']),  // ★ 生年月日を正規化して取込み
+          shoku:'（未設定）',
+          memo:'',phases:{},history:[],inInterview:false,
+        }));
+      }
+      const rc={};csvPending.forEach(c=>{rc[c.route]=(rc[c.route]||0)+1;});
+      const rcTxt=Object.entries(rc).map(([k,v])=>`${k} ${v}件`).join('／');
+      document.getElementById('csv-count').textContent=`${isDoda?'【doda】':'【Indeed】'}${rows.length}件中 ${newRows.length}件が新規（${dup}件重複スキップ）`+(rcTxt?` ｜ ${rcTxt}`:'');
+      document.getElementById('csv-tbody').innerHTML=csvPending.slice(0,8).map(c=>`<tr>
+        <td style="font-weight:500">${c.name}</td>
+        <td>${ageLabel(c.birthDate)}</td>
+        <td>${c.phone}</td>
+        <td style="max-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${c.job}</td>
+        <td style="max-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${c.area}</td>
+        <td>${c.appliedAt}</td>
+      </tr>`).join('')+(csvPending.length>8?`<tr><td colspan="6" style="text-align:center;color:var(--tx1)">...他${csvPending.length-8}件</td></tr>`:'');
+      document.getElementById('csv-preview').style.display='block';
+      document.getElementById('csv-ok').style.display=csvPending.length?'inline-flex':'none';
+    }});
+  };
+  fr.readAsArrayBuffer(file);
 }
 // 応募者を応募日が新しい順に並び替える（インポート・エクスポート時に使用）
 function sortApplicantsByDateDesc(){
@@ -1054,6 +1144,7 @@ function sortApplicantsByDateDesc(){
 }
 async function confirmCSV(){
   const cnt=csvPending.length;
+  csvPending.forEach(c=>{if(c.route&&!routeMaster.includes(c.route)) routeMaster.push(c.route);});  // ★ 新しい媒体は応募経路マスターへ自動追加
   applicants=[...applicants,...csvPending];
   sortApplicantsByDateDesc();
   closeCSV();renderApplicants();updateBadges();
@@ -1063,6 +1154,8 @@ async function confirmCSV(){
   showToast(`${cnt}件の保存が完了しました`);
 }
 function exportApplicants(){
+  // ★ 職種ごとの閲覧権限：この関数内では閲覧可能なデータのみ扱う
+  const applicants=visibleApplicants();
   if(!applicants.length){showToast('データがありません');return;}
   sortApplicantsByDateDesc();
   const h=['氏名','電話番号','メールアドレス','生年月日','年齢','応募日','職種名','応募エリア','職種区分','居住地','経験','学歴','応募経路','採用見込','現ステータス','現場担当者','メモ'];
@@ -1446,6 +1539,8 @@ function decisionMissing(c){
   return !d.dept || d.kihon===undefined || d.kihon==='' || d.kotei===undefined || d.kotei==='' || !c.joinDate || !d.location || d.location==='（未設定）';
 }
 function renderDecision(){
+  // ★ 職種ごとの閲覧権限：この関数内では閲覧可能なデータのみ扱う
+  const interviewees=visibleInterviewees();
   const decided=interviewees.filter(c=>c.phases&&c.phases['内定']);
   // ★ 応募経路が未設定、または「スポンサー求人リンク」表記の候補者はIndeed経由として自動補完（既存データも含めて反映・保存）
   let backfilled=false;
@@ -1832,6 +1927,8 @@ function setDocResult(id, result){
   saveToStorage();
 }
 function renderApplicants(){
+  // ★ 職種ごとの閲覧権限：この関数内では閲覧可能なデータのみ扱う
+  const applicants=visibleApplicants();
   const f=filterState.app;
   const filteredList=filterList(applicants,'app');
   const activeCnt=filterActiveCount('app');
@@ -1868,7 +1965,7 @@ function renderApplicants(){
 
   document.getElementById('main').innerHTML=`<div class="pg">
     <div class="ph">
-      <div><h2>応募者管理</h2><p>Indeed CSVインポート・書類選考結果の記録</p></div>
+      <div><h2>応募者管理</h2><p>CSVインポート（Indeed／doda）・書類選考結果の記録</p></div>
       <div class="ph-btns">
         <button class="btn btn-outline" onclick="exportApplicants()"><i class="ti ti-download" aria-hidden="true"></i>エクスポート</button>
         <button class="btn btn-blue" onclick="openCSV()"><i class="ti ti-upload" aria-hidden="true"></i>CSVインポート</button>
@@ -1983,6 +2080,8 @@ function rowStatus(c){
 }
 
 function renderInterview(){
+  // ★ 職種ごとの閲覧権限：この関数内では閲覧可能なデータのみ扱う
+  const interviewees=visibleInterviewees();
   const getLP=c=>{const k=Object.keys(c.phases);return k.length?k[k.length-1]:null;};
   const today=new Date();today.setHours(0,0,0,0);
   const f=filterState.int;
@@ -2135,6 +2234,10 @@ function renderInterview(){
 
 // ===== RENDER: コスト分析 =====
 function renderAnalytics(){
+  // ★ 職種ごとの閲覧権限：この関数内では閲覧可能なデータのみ扱う
+  const applicants=visibleApplicants();
+  const interviewees=visibleInterviewees();
+  const agencies=visibleAgencies();
   const now=new Date();
   // 選択中の年月を state から取得（なければ今月）
   const selY=window._anaY||(now.getFullYear());
@@ -2606,6 +2709,9 @@ function renderAnalytics(){
 
 // ★ コスト分析：現在表示中のタブ（月別／年間／職種別）に応じてCSVエクスポート
 function exportAnalyticsCSV(){
+  // ★ 職種ごとの閲覧権限：この関数内では閲覧可能なデータのみ扱う
+  const applicants=visibleApplicants();
+  const interviewees=visibleInterviewees();
   const now=new Date();
   const selY=window._anaY||now.getFullYear();
   const selM=window._anaM||(now.getMonth()+1);
@@ -2670,6 +2776,8 @@ function exportAnalyticsCSV(){
   downloadCSV(headers,rows,`コスト分析_${selY}年${selM}月`);
 }
 function exportAgencies(){
+  // ★ 職種ごとの閲覧権限：この関数内では閲覧可能なデータのみ扱う
+  const agencies=visibleAgencies();
   if(!agencies.length){showToast('データがありません');return;}
   const h=['エージェント','候補者名','年齢','生年月日','応募求人','応募エリア','職種区分','入社予定日','ステータス','手数料率','想定手数料','理論年収(万円)','求人情報','メモ'];
   const rows=agencies.map(a=>[
@@ -2684,6 +2792,8 @@ function exportAgencies(){
 
 // ===== RENDER: 人材紹介 =====
 function renderAgency(){
+  // ★ 職種ごとの閲覧権限：この関数内では閲覧可能なデータのみ扱う
+  const agencies=visibleAgencies();
   // 累計手数料：入社ステータスのみ
   const totalFee=agencies.filter(a=>a.status==='入社').reduce((s,a)=>s+a.feeNum,0);
   const f=filterState.ag;
@@ -3156,6 +3266,9 @@ function tantoOpts(sel=''){
 
 // ===== RENDER: 応募属性ダッシュボード =====
 function renderDashboard(){
+  // ★ 職種ごとの閲覧権限：この関数内では閲覧可能なデータのみ扱う
+  const applicants=visibleApplicants();
+  const interviewees=visibleInterviewees();
   if(applicants.length===0){
     document.getElementById('main').innerHTML=`<div class="pg"><div class="ph"><div><h2>応募属性ダッシュボード</h2><p>CSVインポート後にレポートが表示されます</p></div></div><div class="tw"><div style="text-align:center;padding:40px;color:var(--tx1);font-size:12px">応募者データがありません</div></div></div>`;
     return;
@@ -3352,6 +3465,8 @@ function printDashboard(){window.print();}
 
 // ★ 応募属性ダッシュボード：現在の期間フィルタ設定に応じてCSVエクスポート
 function exportDashboardCSV(){
+  // ★ 職種ごとの閲覧権限：この関数内では閲覧可能なデータのみ扱う
+  const applicants=visibleApplicants();
   const now=new Date();
   const dSelY=window._dashY||now.getFullYear();
   const dSelM=window._dashM||(now.getMonth()+1);
@@ -3391,6 +3506,8 @@ function exportDashboardCSV(){
 
 // ===== RENDER: 紹介会社分析 =====
 function renderAgencyReport(){
+  // ★ 職種ごとの閲覧権限：この関数内では閲覧可能なデータのみ扱う
+  const agencies=visibleAgencies();
   // 会社ごとに集計
   const companyNames=[...new Set(agencies.map(a=>a.agent))];
   const rows=companyNames.map(name=>{
@@ -3460,6 +3577,22 @@ let users=[
 let currentUser=null;
 let uIdC=100;
 
+// ★ 職種ごとの閲覧権限（一般権限のみ。管理者は全職種を閲覧可能）
+//   ・一般ユーザーは users[].shokuAccess に登録された職種の候補者のみ閲覧できる
+//   ・職種が未設定（新規取込直後など）／職種マスターに存在しない候補者は閲覧不可
+//   ・保存用の本体データ(applicants等)は絞り込まず、表示・集計・エクスポート時のみ絞り込む
+function canViewByShoku(c){
+  if(!currentUser) return false;
+  if(currentUser.role==='admin') return true;
+  const s=c&&c.shoku;
+  if(!s||s==='（未設定）') return false;
+  if(!shokuMaster.includes(s)) return false;
+  return Array.isArray(currentUser.shokuAccess)&&currentUser.shokuAccess.includes(s);
+}
+function visibleApplicants(){return applicants.filter(canViewByShoku);}
+function visibleInterviewees(){return interviewees.filter(canViewByShoku);}
+function visibleAgencies(){return agencies.filter(canViewByShoku);}
+
 function doLogin(){
   const email=document.getElementById('login-email').value.trim();
   const pass=document.getElementById('login-pass').value;
@@ -3474,10 +3607,15 @@ function doLogin(){
   document.getElementById('login-screen').style.display='none';
   document.getElementById('sb-user-info').textContent=`${u.sei} ${u.mei}（${u.role==='admin'?'管理者':'一般'}）`;
   showToast(`${u.sei} ${u.mei} さん、ログインしました`);
+  // ★ ログインしたユーザーの職種権限で表示し直す（初期描画はログイン前のため）
+  const act=document.querySelector('.nb.on');
+  if(act) act.click(); else renderApplicants();
+  updateBadges();
 }
 function doLogout(){
   if(!confirm('ログアウトしますか？')) return;
   currentUser=null;
+  document.getElementById('main').innerHTML='';
   document.getElementById('login-screen').style.display='flex';
   document.getElementById('login-email').value='';
   document.getElementById('login-pass').value='';
@@ -3486,7 +3624,41 @@ function doLogout(){
 function openUserModal(){
   if(!currentUser||currentUser.role!=='admin'){showToast('管理者権限が必要です');return;}
   renderUserList();
+  renderUserShokuChecks('u-shoku-checks',[]);
+  toggleUserShokuWrap();
   document.getElementById('user-modal').style.display='flex';
+}
+// ★ 職種チェックボックス（職種マスターから生成）
+function renderUserShokuChecks(containerId,selected){
+  const sel=selected||[];
+  const esc=s=>String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+  document.getElementById(containerId).innerHTML=shokuMaster.length
+    ?shokuMaster.map(s=>`<label style="font-size:11px;display:flex;align-items:center;gap:4px;cursor:pointer"><input type="checkbox" value="${esc(s)}" ${sel.includes(s)?'checked':''}> ${esc(s)}</label>`).join('')
+    :'<span style="font-size:11px;color:var(--tx1)">職種マスターが未登録です</span>';
+}
+function getCheckedShoku(containerId){
+  return [...document.querySelectorAll('#'+containerId+' input[type=checkbox]:checked')].map(i=>i.value);
+}
+function toggleUserShokuWrap(){
+  const role=document.getElementById('u-role').value;
+  document.getElementById('u-shoku-wrap').style.display=role==='user'?'block':'none';
+}
+let editingUserShokuId=null;
+function openUserShokuModal(id){
+  const u=users.find(x=>x.id===id);if(!u||u.role==='admin')return;
+  editingUserShokuId=id;
+  document.getElementById('ush-title').textContent=`${u.sei} ${u.mei} さんの閲覧できる職種`;
+  renderUserShokuChecks('ush-checks',u.shokuAccess||[]);
+  document.getElementById('user-shoku-modal').style.display='flex';
+}
+function closeUserShokuModal(){document.getElementById('user-shoku-modal').style.display='none';editingUserShokuId=null;}
+function saveUserShoku(){
+  const u=users.find(x=>x.id===editingUserShokuId);if(!u)return;
+  u.shokuAccess=getCheckedShoku('ush-checks');
+  closeUserShokuModal();
+  renderUserList();
+  saveToStorage();
+  showToast(u.shokuAccess.length?`${u.sei} ${u.mei} さんの閲覧職種を更新しました（次回ログインから反映）`:`閲覧職種が未選択のため、${u.sei} ${u.mei} さんには何も表示されません`);
 }
 function closeUserModal(){document.getElementById('user-modal').style.display='none';}
 function renderUserList(){
@@ -3494,7 +3666,12 @@ function renderUserList(){
     <td style="font-weight:500">${u.sei} ${u.mei}</td>
     <td style="font-size:11px">${u.email}</td>
     <td><span class="bdg ${u.role==='admin'?'bb':'bg'}">${u.role==='admin'?'管理者':'一般'}</span></td>
-    <td style="text-align:right">
+    <td style="font-size:10px;max-width:200px">${u.role==='admin'
+      ?'<span style="color:var(--tx1)">全職種</span>'
+      :((u.shokuAccess||[]).filter(s=>shokuMaster.includes(s)).map(s=>`<span class="shoku-tag ${isJimu(s)?'jimu':'genba'}" style="margin:1px">${s}</span>`).join('')
+        ||'<span style="color:#dc2626">未設定（何も表示されません）</span>')}</td>
+    <td style="text-align:right;white-space:nowrap">
+      ${u.role==='admin'?'':`<button class="btn btn-outline" style="font-size:10px;padding:3px 9px;margin-right:4px" onclick="openUserShokuModal(${u.id})">職種権限</button>`}
       ${u.id===currentUser?.id
         ?'<span style="font-size:10px;color:var(--tx2)">ログイン中</span>'
         :`<button class="btn-sm-red" onclick="deleteUser(${u.id})"><i class="ti ti-trash"></i> 削除</button>`}
@@ -3502,8 +3679,8 @@ function renderUserList(){
   </tr>`).join('');
 }
 function exportUsers(){
-  const h='姓,名,メールアドレス,権限';
-  const rows=users.map(u=>`${u.sei},${u.mei},${u.email},${u.role}`).join('\n');
+  const h='姓,名,メールアドレス,権限,閲覧職種';
+  const rows=users.map(u=>`${u.sei},${u.mei},${u.email},${u.role},${(u.shokuAccess||[]).join('、')}`).join('\n');
   const csv=h+'\n'+rows;
   const blob=new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8;'});
   const url=URL.createObjectURL(blob);
@@ -3521,7 +3698,8 @@ function importUsersFromCSV(file){
       const role=(r['権限']||'user').trim();
       if(!sei||!mei||!email)return;
       if(users.find(u=>u.email===email))return;
-      users.push({id:uIdC++,sei,mei,email,pass,role});
+      const shokuAccess=role==='admin'?[]:(r['閲覧職種']||'').split(/[、,，\/／|]/).map(s=>s.trim()).filter(s=>shokuMaster.includes(s));
+      users.push({id:uIdC++,sei,mei,email,pass,role,shokuAccess});
       added++;
     });
     renderUserList();
@@ -3537,11 +3715,15 @@ function addUser(){
   const role=document.getElementById('u-role').value;
   if(!sei||!mei||!email||!pass){showToast('全ての必須項目を入力してください');return;}
   if(users.find(u=>u.email===email)){showToast('このメールアドレスはすでに登録されています');return;}
-  users.push({id:uIdC++,sei,mei,email,pass,role});
+  const shokuAccess=role==='user'?getCheckedShoku('u-shoku-checks'):[];
+  users.push({id:uIdC++,sei,mei,email,pass,role,shokuAccess});
   ['u-sei','u-mei','u-email','u-pass'].forEach(i=>document.getElementById(i).value='');
+  renderUserShokuChecks('u-shoku-checks',[]);
   renderUserList();
   saveToStorage();
-  showToast(`${sei} ${mei} を追加しました`);
+  showToast(role==='user'&&!shokuAccess.length
+    ?`${sei} ${mei} を追加しました（閲覧職種が未選択のため、「職種権限」から設定するまで何も表示されません）`
+    :`${sei} ${mei} を追加しました`);
 }
 function deleteUser(id){
   const u=users.find(x=>x.id===id);
@@ -3556,6 +3738,9 @@ function deleteUser(id){
 
 // ===== RENDER: 遷移率分析 =====
 function renderFunnel(){
+  // ★ 職種ごとの閲覧権限：この関数内では閲覧可能なデータのみ扱う
+  const applicants=visibleApplicants();
+  const interviewees=visibleInterviewees();
   const pct=(n,d)=>d>0?Math.round(n/d*100):0;
   const pct1=(n,d)=>d>0?Math.round(n/d*1000)/10:0;
 
@@ -3731,6 +3916,9 @@ function renderFunnel(){
 
 // ★ 遷移率分析：現在の期間フィルタ設定に応じてCSVエクスポート
 function exportFunnelCSV(){
+  // ★ 職種ごとの閲覧権限：この関数内では閲覧可能なデータのみ扱う
+  const applicants=visibleApplicants();
+  const interviewees=visibleInterviewees();
   const now=new Date();
   const fSelY=window._funnelY||now.getFullYear();
   const fSelM=window._funnelM||(now.getMonth()+1);
