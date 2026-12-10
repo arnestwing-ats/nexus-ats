@@ -3942,6 +3942,27 @@ function renderFunnel(){
     {l:'内定',n:offer,r:rOffer+'%',c:'#be123c'},
     {l:'入社',n:hired,r:rHired+'%',c:'#16a34a'},
   ];
+  // ★ 100%超の原因調査：最終面接以降に進んでいるのに「一次面接合格」の記録がない人
+  var anomalyList=fInterviewees.filter(function(c){
+    return (c.phases['最終面接設定']||c.phases['最終設定後辞退']||c.phases['最終面接実施']||c.phases['内定']||c.phases['最終面接不合格'])&&!c.phases['一次面接合格'];
+  });
+  var anomalyHTML='';
+  if(anomalyList.length){
+    var esc=function(t){return String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;');};
+    var finalKeys=['最終面接設定','最終設定後辞退','最終面接実施','内定','最終面接不合格'];
+    anomalyHTML='<div class="sc" style="margin-bottom:14px;border:1px solid #fca5a5;background:#fef2f2">'
+      +'<div class="sc-t" style="color:#b91c1c">⚠ 入力もれの可能性（最終面接以降に進んでいるが「一次面接合格」が未記録）：'+anomalyList.length+'名</div>'
+      +'<div style="font-size:11px;color:var(--tx1);margin-bottom:8px">この人たちに「一次面接合格」を記録すると、最終面接設定率が100%を超えなくなります。氏名を押すと詳細が開きます。</div>'
+      +'<table style="width:100%;border-collapse:collapse;font-size:11px"><thead><tr style="text-align:left;color:var(--tx1)"><th style="padding:4px 8px">氏名</th><th style="padding:4px 8px">職種区分</th><th style="padding:4px 8px">応募日</th><th style="padding:4px 8px">記録済みのフェーズ</th></tr></thead><tbody>'
+      +anomalyList.map(function(c){
+        var ks=Object.keys(c.phases);
+        return '<tr style="border-top:0.5px solid var(--bd2)"><td style="padding:4px 8px"><a href="#" style="color:#2563eb;font-weight:500" onclick="openIM('+c.id+');return false">'+esc(c.name)+'</a></td>'
+          +'<td style="padding:4px 8px">'+esc(c.shoku||'−')+'</td><td style="padding:4px 8px">'+esc(c.appliedAt||'')+'</td>'
+          +'<td style="padding:4px 8px">'+ks.map(function(k){return '<span style="'+(finalKeys.indexOf(k)>=0?'font-weight:600;color:#7c3aed':'')+'">'+esc(k)+'</span>';}).join(' → ')+'</td></tr>';
+      }).join('')
+      +'</tbody></table></div>';
+  }
+
   var kpiHtml=kpiData.map(function(d){
     return '<div class="dc" style="border-top:2px solid '+d.c+'">'
       +'<div class="dc-l">'+d.l+'</div>'
@@ -4032,6 +4053,7 @@ function renderFunnel(){
     +'<th style="padding:8px 10px;color:var(--tx1);border-bottom:0.5px solid var(--bd2)">バー</th>'
     +'</tr></thead>'
     +'<tbody>'+tableRows+'</tbody></table></div>'
+    +anomalyHTML
     +'<div class="sc"><div class="sc-t">職種別 遷移率</div>'+shokuSection+'</div>'
     +'</div>';
 }
